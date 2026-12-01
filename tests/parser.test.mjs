@@ -375,3 +375,172 @@ test('buildComparison treats empty and absent as equal when requested', () => {
   assert.equal(equalPortal.rows.some((row) => row.path.endsWith('.EMPTY')), false);
   assert.equal(differentPortal.rows.some((row) => row.path.endsWith('.EMPTY')), true);
 });
+
+const CREDENTIAL_CONFIG = `<HEADER>\tTEST_CONFIG
+
+<SERVER>
+\tdefaulthostname=portal.example.com
+\trepo=https://svc:repo-secret@git.example.com/repo.git
+</SERVER>
+
+<VIRTUAL_HOSTS>
+\t0\tportal.example.com\tPortal
+\t1\tapi.example.com\tAPI
+</VIRTUAL_HOSTS>
+
+<RESOURCE_LIST>
+{
+  "resourceMap": [
+    {
+      "api-token": {
+        "boolAttribs": {"ALLOW_WEBSOCKETS": true},
+        "stringAttribs": {
+          "RESOURCE_NAME": "api-token",
+          "TYPE": "https",
+          "BACKEND_URL": "https://svc:backend-secret@backend.example.com",
+          "AUTH_HEADER": "Authorization: Bearer auth-header-secret",
+          "PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\\nMIIB-private-key-body\\n-----END PRIVATE KEY-----"
+        },
+        "listAttribs": {
+          "ADDRESS_LIST": ["192.0.2.10"],
+          "PORT_LIST": ["443"]
+        }
+      }
+    },
+    {
+      "password-vault": {
+        "stringAttribs": {"RESOURCE_NAME": "password-vault", "TYPE": "https"},
+        "listAttribs": {
+          "ADDRESS_LIST": ["192.0.2.20"],
+          "PORT_LIST": ["443"]
+        }
+      }
+    }
+  ]
+}
+</RESOURCE_LIST>
+
+<ACCESS_CONTROL_LIST>
+{
+  "access_control_list": [
+    {
+      "api-token": {
+        "resource_type": "web",
+        "local_service": "/",
+        "rules": [
+          {
+            "group": "*",
+            "auth": "webtoken",
+            "encryption": "high",
+            "ipadress": "*",
+            "time": null,
+            "path": "/",
+            "sso": false,
+            "deny": false,
+            "disabled": false,
+            "behaviormetry": "any",
+            "headers": "Authorization: Bearer rule-header-secret",
+            "url": "https://svc:rule-url-secret@api.example.com"
+          }
+        ]
+      }
+    },
+    {
+      "password-vault": {
+        "resource_type": "web",
+        "local_service": "/",
+        "rules": [
+          {
+            "group": "*",
+            "auth": "webtoken",
+            "encryption": "high",
+            "ipadress": "*",
+            "time": null,
+            "path": "/",
+            "sso": false,
+            "deny": false,
+            "disabled": false,
+            "behaviormetry": "any"
+          }
+        ]
+      }
+    }
+  ]
+}
+</ACCESS_CONTROL_LIST>
+
+<VH_SELECT_RESOURCES>
+{"api-token": 0, "password-vault": 1}
+</VH_SELECT_RESOURCES>
+`;
+
+const CREDENTIAL_SECRETS = [
+  'repo-secret', 'backend-secret', 'auth-header-secret',
+  'private-key-body', 'rule-header-secret', 'rule-url-secret',
+];
+
+test('value-level detection redacts credentials under innocuous keys and prose fields', () => {
+  const parsed = parseFile({ fileName: 'credentials.conf', text: CREDENTIAL_CONFIG }, new SecretVault());
+  assert.equal(parsed.errors.length, 0);
+  const serialized = JSON.stringify(parsed);
+  for (const secret of CREDENTIAL_SECRETS) {
+    assert.equal(serialized.includes(secret), false, `secret leaked: ${secret}`);
+  }
+
+  const server = parsed.sections.find((section) => section.name === 'SERVER');
+  assert.equal(server.value.repo.__secret, true);
+
+  const resourceList = parsed.sections.find((section) => section.name === 'RESOURCE_LIST');
+  const attributes = resourceList.value.resourceMap[0]['api-token'];
+  assert.equal(attributes.stringAttribs.TYPE, 'https');
+  assert.equal(attributes.stringAttribs.BACKEND_URL.__secret, true);
+  assert.equal(attributes.stringAttribs.AUTH_HEADER.__secret, true);
+  assert.equal(attributes.stringAttribs.PRIVATE_KEY.__secret, true);
+
+  const acl = parsed.sections.find((section) => section.name === 'ACCESS_CONTROL_LIST');
+  const rule = acl.value.access_control_list[0]['api-token'].rules[0];
+  assert.equal(rule.headers.__secret, true);
+  assert.equal(rule.url.__secret, true);
+});
+
+test('resource names that look secret keep settings, ACL rules and comparisons', () => {
+  const vault = new SecretVault();
+  const left = buildEnvironment(
+    { id: 1, name: 'Left' },
+    [{ fileName: 'left.conf', text: CREDENTIAL_CONFIG }],
+    vault,
+  );
+  const right = buildEnvironment(
+    { id: 2, name: 'Right' },
+    [{
+      fileName: 'right.conf',
+      text: CREDENTIAL_CONFIG
+        .replace('backend-secret', 'other-backend-secret')
+        .replace('rule-url-secret', 'other-rule-url-secret'),
+    }],
+    vault,
+  );
+
+  const apiToken = left.resources.find((resource) => resource.name === 'api-token');
+  assert.ok(apiToken, 'api-token resource is preserved');
+  assert.equal(apiToken.resourceList.stringAttribs.TYPE, 'https');
+  assert.equal(apiToken.counts.aclDetailed, 1);
+  assert.equal(apiToken.aclRules[0].extra.headers, '[redacted]');
+  assert.equal(apiToken.aclRules[0].extra.url, '[redacted]');
+
+  const vaultResource = left.resources.find((resource) => resource.name === 'password-vault');
+  assert.ok(vaultResource, 'password-vault resource is preserved');
+  assert.equal(vaultResource.resourceList.stringAttribs.TYPE, 'https');
+  assert.equal(vaultResource.counts.aclDetailed, 1);
+
+  const result = buildComparison([left, right], { emptyAsAbsent: true });
+  const apiResult = result.resources.find((resource) => resource.name === 'api-token');
+  const backendRow = apiResult.rows.find((row) => row.path === 'RESOURCE_LIST.stringAttribs.BACKEND_URL');
+  assert.equal(backendRow.isSecret, true);
+  assert.equal(backendRow.status, 'different');
+
+  const serialized = JSON.stringify(result);
+  for (const secret of [...CREDENTIAL_SECRETS, 'other-backend-secret', 'other-rule-url-secret']) {
+    assert.equal(serialized.includes(secret), false, `secret leaked: ${secret}`);
+  }
+});

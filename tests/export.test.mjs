@@ -127,3 +127,31 @@ test('JSON export is structured and secret-safe', () => {
   assert.equal(JSON.stringify(json).includes('not-for-export'), false);
   assert.equal(json.rules[0].extra.includes('[redacted]'), true);
 });
+
+test('exports redact embedded credential values and secret markers', () => {
+  const record = {
+    ...RECORD,
+    path: 'https://svc:path-secret@example.com/',
+    extra: {
+      headers: 'Authorization: Bearer export-header-secret',
+      url: 'https://svc:export-url-secret@example.com',
+      nested: [{ connection: 'Password=export-connection-secret' }],
+      marked: { __secret: true, token: 's1', empty: false },
+    },
+  };
+
+  const csv = toCsv([record]);
+  const json = toJson([record]);
+  const html = toHtml([record]);
+  for (const secret of [
+    'path-secret', 'export-header-secret', 'export-url-secret',
+    'export-connection-secret',
+  ]) {
+    assert.equal(csv.includes(secret), false, `CSV leaked: ${secret}`);
+    assert.equal(json.includes(secret), false, `JSON leaked: ${secret}`);
+    assert.equal(html.includes(secret), false, `HTML leaked: ${secret}`);
+  }
+  assert.equal(csv.includes('[redacted]'), true);
+  assert.equal(json.includes('[redacted]'), true);
+  assert.equal(html.includes('[redacted]'), true);
+});

@@ -1,6 +1,13 @@
 import { splitSections, isComment, isBlank } from './tokenize.js';
 import { getSchema } from './schema.js';
-import { isSensitiveKeyName, secretMarker } from './secrets.js';
+import { containsSensitiveValue, isSensitiveKeyName, secretMarker } from './secrets.js';
+
+function protectValue(rawValue, key, vault, path) {
+  if (typeof rawValue === 'string' && containsSensitiveValue(rawValue)) {
+    return secretMarker(vault, rawValue, key, path);
+  }
+  return rawValue;
+}
 
 function cleanResource(value) {
   const text = String(value ?? '').trim();
@@ -87,18 +94,18 @@ function parseProperties(section, schema, vault) {
 
     value[key] = (secretKeys.has(key) || isSensitiveKeyName(key))
       ? secretMarker(vault, rawValue, key, `${section.name}.${key}`)
-      : rawValue;
+      : protectValue(rawValue, key, vault, `${section.name}.${key}`);
   }
 
   return { kind: 'properties', value, warnings, errors };
 }
 
-function parseList(section) {
+function parseList(section, vault) {
   const value = [];
   for (const line of section.lines) {
     const text = line.text.trim();
     if (!text || isComment(text)) continue;
-    value.push(text);
+    value.push(protectValue(text, '', vault, `${section.name}.${value.length}`));
   }
   return { kind: 'list', value, warnings: [], errors: [] };
 }
@@ -122,15 +129,21 @@ function parseTable(section, schema, vault) {
         const rawValue = tokens[index] ?? null;
         row[column] = (secretKeys.has(column) || isSensitiveKeyName(column))
           ? secretMarker(vault, rawValue, column, `${section.name}.${column}`)
-          : rawValue;
+          : protectValue(rawValue, column, vault, `${section.name}.${column}`);
       }
       if (schema.joinFrom !== undefined) {
         const rest = tokens.slice(schema.joinFrom).join(' ').trim();
-        row[schema.joinKey] = rest || null;
+        row[schema.joinKey] = rest
+          ? protectValue(rest, schema.joinKey, vault, `${section.name}.${schema.joinKey}`)
+          : null;
       }
       rows.push(row);
     } else {
-      const row = { fields: tokens };
+      const row = {
+        fields: tokens.map((token, index) => (
+          protectValue(token, '', vault, `${section.name}.fields.${index}`)
+        )),
+      };
       if (schema.resourceIndex !== undefined) {
         row.resource = cleanResource(tokens[schema.resourceIndex]);
       }
@@ -144,6 +157,17 @@ function parseTable(section, schema, vault) {
   return { kind: 'table', value: rows, warnings, errors };
 }
 
+function jsonKeysAreResourceNames(sectionName, path) {
+  if (sectionName === 'VH_SELECT_RESOURCES') return path.length === 0;
+  if (sectionName === 'RESOURCE_LIST') {
+    return path.length === 2 && path[0] === 'resourceMap';
+  }
+  if (sectionName === 'ACCESS_CONTROL_LIST') {
+    return path.length === 2 && path[0] === 'access_control_list';
+  }
+  return false;
+}
+
 function redactJson(value, secretKeys, vault, sectionName, path = []) {
   if (Array.isArray(value)) {
     return value.map((item, index) => redactJson(item, secretKeys, vault, sectionName, [...path, String(index)]));
@@ -151,9 +175,10 @@ function redactJson(value, secretKeys, vault, sectionName, path = []) {
 
   if (value && typeof value === 'object') {
     const output = {};
+    const keysAreResourceNames = jsonKeysAreResourceNames(sectionName, path);
     for (const [key, child] of Object.entries(value)) {
       const childPath = [...path, key];
-      if (secretKeys.has(key) || isSensitiveKeyName(key)) {
+      if (!keysAreResourceNames && (secretKeys.has(key) || isSensitiveKeyName(key))) {
         // Redact the whole value, including arrays and nested objects. A
         // sensitive parent key must not lose its context when the child is
         // an array.
@@ -170,6 +195,17 @@ function redactJson(value, secretKeys, vault, sectionName, path = []) {
     return output;
   }
 
+  if (typeof value === 'string' && containsSensitiveValue(value)) {
+    // Value-level detection catches credentials hidden under innocuous keys,
+    // such as a repository URL with userinfo or an Authorization header.
+    return secretMarker(
+      vault,
+      value,
+      path[path.length - 1] || '',
+      `${sectionName}.${path.join('.')}`,
+    );
+  }
+
   return value;
 }
 
@@ -180,7 +216,7 @@ function parseJson(section, schema, vault) {
   try {
     const parsed = JSON.parse(text);
     const secretKeys = new Set(schema.secrets || []);
-    const value = redactJson(parsed, secretKeys, vault, section.name);
+    const value = redactJson(parsed, secretKeys, vault, section.baseName || section.name);
     return { kind: 'json', value, warnings: [], errors: [] };
   } catch {
     // JSON parser messages can include fragments of the input. Never echo them
@@ -233,7 +269,7 @@ export function parseFile({ fileName = '', text = '' }, vault) {
         parsed = parseProperties(section, schema, vault);
         break;
       case 'list':
-        parsed = parseList(section);
+        parsed = parseList(section, vault);
         break;
       case 'table':
         parsed = parseTable(section, schema, vault);

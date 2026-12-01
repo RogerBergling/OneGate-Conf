@@ -1,5 +1,6 @@
 import { DEMO_ENVIRONMENTS } from './demo.js';
-import { safeDecode } from './parser/values.js';
+import { isSecretMarker } from './parser/secrets.js';
+import { formatValue, safeDecode } from './parser/values.js';
 import {
   ACL_COLUMNS,
   downloadText,
@@ -299,7 +300,10 @@ function renderSummary() {
   const chips = el('div', { className: 'summary-environments' });
   for (const environment of state.result.environments) {
     const server = environment.server || {};
-    const detail = [server.defaulthostname, server.repo ? `repo ${server.repo}` : ''].filter(Boolean).join(' · ');
+    const detail = [
+      server.defaulthostname,
+      server.repo ? `repo ${formatValue(server.repo)}` : '',
+    ].filter(Boolean).join(' · ');
     chips.append(
       el('div', { className: 'environment-chip' },
         el('strong', { text: environment.name }),
@@ -894,7 +898,7 @@ function filteredAclRecords() {
 function formatAclCell(value) {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
-  if (typeof value === 'object') return JSON.stringify(value);
+  if (typeof value === 'object') return isSecretMarker(value) ? '[redacted]' : JSON.stringify(value);
   return String(safeDecode(value));
 }
 

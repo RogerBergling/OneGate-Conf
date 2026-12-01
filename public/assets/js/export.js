@@ -1,4 +1,4 @@
-import { isSensitiveKeyName } from './parser/secrets.js';
+import { containsSensitiveValue, isSecretMarker, isSensitiveKeyName } from './parser/secrets.js';
 import { safeDecode } from './parser/values.js';
 
 export const ACL_COLUMNS = [
@@ -23,6 +23,7 @@ export const ACL_COLUMNS = [
 ];
 
 function sanitizeExtra(value) {
+  if (isSecretMarker(value)) return '[redacted]';
   if (Array.isArray(value)) return value.map(sanitizeExtra);
   if (value && typeof value === 'object') {
     const output = {};
@@ -31,13 +32,16 @@ function sanitizeExtra(value) {
     }
     return output;
   }
+  if (typeof value === 'string' && containsSensitiveValue(value)) return '[redacted]';
   return value;
 }
 
 function cellValue(value) {
   if (value === null || value === undefined) return '';
+  if (isSecretMarker(value)) return '[redacted]';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (typeof value === 'object') return JSON.stringify(value);
+  if (typeof value === 'object') return JSON.stringify(sanitizeExtra(value));
+  if (typeof value === 'string' && containsSensitiveValue(value)) return '[redacted]';
   return String(value);
 }
 
@@ -193,7 +197,7 @@ export function toHtml(records, context = {}, columns = ACL_COLUMNS) {
 <main>
   <h1>OneGate ACL export</h1>
   <div class="meta">Generated ${escapeHtml(generatedAt)} · ${records.length} rules · environments: ${escapeHtml(environments)}</div>
-  <div class="warning">This file contains ACL metadata, group DNs, internal IP addresses and resource names. It contains no secret values, but it is still sensitive. Store and share it accordingly.</div>
+  <div class="warning">This file contains ACL metadata, group DNs, internal IP addresses and resource names. Secret redaction is best-effort; treat the file as sensitive and store and share it accordingly.</div>
   <div class="summary">
     <div class="card"><h2>Rules</h2><strong>${records.length}</strong></div>
     <div class="card"><h2>Environments</h2><strong>${escapeHtml(environments)}</strong></div>
