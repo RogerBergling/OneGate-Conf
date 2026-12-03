@@ -1,3 +1,5 @@
+> **Live demos and hosted apps:** <https://blog.bergling.net/apps/>
+
 # OneGate Config Compare
 
 **Find configuration drift between OneGate environments in the browser — without uploading configuration files or exposing secrets.**
