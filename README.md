@@ -1,6 +1,6 @@
-> **Live demos and hosted apps:** <https://blog.bergling.net/apps/>
-
 # OneGate Config Compare
+
+> **Live demos and hosted apps:** <https://blog.bergling.net/apps/>
 
 **Find configuration drift between OneGate environments in the browser — without uploading configuration files or exposing secrets.**
 
@@ -9,6 +9,30 @@ Python 3 standard-library server · no frontend build step · 16 Node tests ·
 MIT licensed.
 
 > **Status: first release implemented.** The section-aware parser, resource comparison, global field exclusions, global ACL view, CSV/HTML/JSON export and Docker packaging are in this repository. The first release focuses on resources and ACLs. Full global-setting diff, acceptance ledger/OK ticks and number-based matching are next.
+
+<img src="docs/onegate-conf.svg" alt="OneGate Config Compare icon" width="96" height="96">
+
+[![blog.bergling.net](https://img.shields.io/badge/blog-blog.bergling.net-21759b?logo=wordpress&logoColor=white)](https://blog.bergling.net)
+
+## Screenshots
+
+| Import (light theme) | Resources |
+| --- | --- |
+| ![Import screen in light theme](docs/screenshots/import-light.png) | ![Resource comparison](docs/screenshots/resources.png) |
+
+| ACL rules | Resource detail |
+| --- | --- |
+| ![Global ACL view](docs/screenshots/acl-rules.png) | ![Resource detail](docs/screenshots/resource-detail.png) |
+
+| Schema drift | Single-file ACL mode |
+| --- | --- |
+| ![Schema drift](docs/screenshots/schema-drift.png) | ![Single-file ACL export](docs/screenshots/single-file-acl.png) |
+
+| ACL column chooser |
+| --- |
+| ![ACL column chooser](docs/screenshots/acl-columns.png) |
+
+The screenshots use the bundled demo with `example.com` names and TEST-NET addresses.
 
 ## Quick start
 
@@ -94,26 +118,6 @@ Invalid values fall back to `dark`. The default is served by `/theme.js` and
 applied before first paint, so there is no theme flash. The toggle is
 session-only: this app deliberately writes no browser storage, so the next
 visit starts from `APP_THEME` again.
-
-## Screenshots
-
-| Import (light theme) | Resources |
-| --- | --- |
-| ![Import screen in light theme](docs/screenshots/import-light.png) | ![Resource comparison](docs/screenshots/resources.png) |
-
-| ACL rules | Resource detail |
-| --- | --- |
-| ![Global ACL view](docs/screenshots/acl-rules.png) | ![Resource detail](docs/screenshots/resource-detail.png) |
-
-| Schema drift | Single-file ACL mode |
-| --- | --- |
-| ![Schema drift](docs/screenshots/schema-drift.png) | ![Single-file ACL export](docs/screenshots/single-file-acl.png) |
-
-| ACL column chooser |
-| --- |
-| ![ACL column chooser](docs/screenshots/acl-columns.png) |
-
-The screenshots use the bundled demo with `example.com` names and TEST-NET addresses.
 
 ## The problem
 
@@ -673,7 +677,6 @@ The container runs as a non-root user with a read-only root filesystem, no Linux
 - No real OneGate exports or customer data are committed; the demo uses `example.com` and TEST-NET addresses.
 - Real exports can contain live credentials. Never commit them or paste them unredacted into chat. Replace every secret value with `REDACTED` and rotate any credential that has been exposed.
 - Run `git-create` in this directory to verify the repository before pushing.
-
 
 ## AI assistance
 
