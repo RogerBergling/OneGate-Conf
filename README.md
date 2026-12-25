@@ -531,7 +531,7 @@ Enable GitHub **secret scanning** and **push protection** in the repository sett
 | Parsing and comparison | Browser JavaScript in a Web Worker | Keeps raw configuration away from the DOM; can be terminated to release memory. |
 | Static server | Python 3.10+ standard library | Portable, auditable, no runtime dependencies or write path. |
 | Tests | Node test runner for parser/export; Python verification and smoke tests | Fast checks without a browser for the core logic. |
-| Container | `python:3.12-alpine`, non-root, read-only | Small attack surface, local-first defaults. |
+| Container | `python:3.12-slim` (Debian 13), non-root, read-only | Small attack surface, local-first defaults. |
 | CI / delivery | GitHub Actions → GHCR | Syntax checks, unit tests, smoke tests and multi-arch image publishing. |
 
 There is no bundler, CDN, framework or runtime package installation.
